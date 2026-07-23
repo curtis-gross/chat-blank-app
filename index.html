@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Lab | Background Manager</title>
+    <link rel="stylesheet" href="public/index.css">
+    <style>
+        /* Base styles for background display mode */
+        body, html { margin: 0; padding: 0; background-color: white; min-height: 100vh; }
+        #bg-image { width: 100%; height: auto; display: block; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+
+<body>
+    <!-- Display Mode: Simple Image View -->
+    <div id="display-mode" class="hidden"></div>
+
+    <!-- Admin Mode: Upload & Management -->
+    <div id="admin-mode" class="admin-container hidden">
+        <div class="tip-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+            <span>
+                <strong>Tip:</strong> Use <a href="https://chromewebstore.google.com/detail/gofullpage-full-page-scre/fdpohaocaechififmbbbbbknoalclacl?hl=en" target="_blank">Go Full Page</a> for high-quality full-page screenshots.
+            </span>
+        </div>
+        <h1>Backgrounds</h1>
+        <p class="description">Upload brand images and link them to domains.</p>
+
+        <div class="upload-section">
+            <div class="input-group">
+                <label for="domain-input">Target Domain</label>
+                <input type="text" id="domain-input" placeholder="e.g. www.costco.com" required>
+            </div>
+
+            <div class="file-drop-area" id="drop-area">
+                <span id="file-label">Drag & drop image or click to browse</span>
+                <input type="file" id="file-input" accept="image/*" required>
+            </div>
+
+            <button class="btn btn-primary btn-full" id="upload-btn">
+                <span>Upload Background</span>
+            </button>
+            <div id="status-msg" class="status-msg"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const targetUrl = params.get('url');
+
+            if (targetUrl) {
+                showDisplayMode(targetUrl);
+            } else {
+                showAdminMode();
+            }
+        });
+
+        function showDisplayMode(targetUrl) {
+            const displayDiv = document.getElementById('display-mode');
+            displayDiv.classList.remove('hidden');
+            document.body.style.backgroundColor = 'white';
+            document.body.style.backgroundImage = 'none';
+
+            let hostname = targetUrl;
+            try {
+                if (!hostname.startsWith('http')) {
+                    hostname = 'https://' + hostname;
+                }
+                const urlObj = new URL(hostname);
+                hostname = urlObj.hostname;
+            } catch (e) {
+                hostname = targetUrl.replace(/^https?:\/\//, '');
+            }
+
+            hostname = hostname.replace(/^www\./, '');
+            const parts = hostname.split('.');
+            if (parts.length > 1) {
+                parts.pop();
+            }
+            const domainName = parts.join('-');
+
+            if (domainName) {
+                const img = document.createElement('img');
+                img.id = 'bg-image';
+                
+                img.onerror = function () {
+                    if (this.src.endsWith('.jpg')) {
+                        this.src = `backgrounds/${domainName}.png`; // Try PNG
+                    } else {
+                        this.remove();
+                        document.body.style.background = 'linear-gradient(to bottom, #f5f5f5, #e0e0e0)';
+                        document.body.style.height = '100vh';
+                    }
+                };
+                img.src = `backgrounds/${domainName}.jpg`;
+                img.alt = domainName;
+                displayDiv.appendChild(img);
+            }
+        }
+
+        function showAdminMode() {
+            const adminDiv = document.getElementById('admin-mode');
+            adminDiv.classList.remove('hidden');
+
+            const dropArea = document.getElementById('drop-area');
+            const fileInput = document.getElementById('file-input');
+            const fileLabel = document.getElementById('file-label');
+            const uploadBtn = document.getElementById('upload-btn');
+            const domainInput = document.getElementById('domain-input');
+            const statusMsg = document.getElementById('status-msg');
+
+            // File selection UI
+            fileInput.addEventListener('change', (e) => {
+                if (fileInput.files.length > 0) {
+                    fileLabel.textContent = fileInput.files[0].name;
+                }
+            });
+
+            // Drag and drop logic
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, preventDefaults, false);
+            });
+            function preventDefaults(e) { e.preventDefault(); e.stopPropagation(); }
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.add('dragover'), false);
+            });
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.remove('dragover'), false);
+            });
+            dropArea.addEventListener('drop', (e) => {
+                const dt = e.dataTransfer;
+                fileInput.files = dt.files;
+                if (fileInput.files.length > 0) {
+                    fileLabel.textContent = fileInput.files[0].name;
+                }
+            });
+
+            // Upload logic
+            uploadBtn.addEventListener('click', async () => {
+                if (!domainInput.value || fileInput.files.length === 0) {
+                    showStatus('Provide both domain and image', 'error');
+                    return;
+                }
+
+                uploadBtn.disabled = true;
+                uploadBtn.textContent = 'Uploading...';
+                
+                const formData = new FormData();
+                formData.append('domain', domainInput.value);
+                formData.append('file', fileInput.files[0]);
+
+                try {
+                    const response = await fetch('/api/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const result = await response.json();
+                    
+                    if (result.status === 'success') {
+                        let displayDomain = domainInput.value;
+                        if (!displayDomain.startsWith('http')) {
+                            if (!displayDomain.startsWith('www.')) displayDomain = 'www.' + displayDomain;
+                            displayDomain = 'https://' + displayDomain;
+                        }
+                        const newUrl = `${window.location.origin}/?url=${encodeURIComponent(displayDomain)}`;
+                        
+                        let msg = `Successfully uploaded! <br><a href="${newUrl}" target="_blank" style="color: #4ade80; text-anchor: middle; display: inline-block; margin-top: 5px; font-weight: bold;">View Background →</a>`;
+                        
+                        if (result.storage === 'local') {
+                            msg += `<br><span style="color: #facc15; font-weight: 500;">⚠️ Note: Upload to GCS failed. Saved to local storage instead.</span>`;
+                            showStatus(msg, 'warning');
+                        } else {
+                            showStatus(msg, 'success');
+                        }
+                        
+                        domainInput.value = '';
+                        fileInput.value = '';
+                        fileLabel.textContent = 'Drag & drop image or click to browse';
+                    } else {
+                        showStatus(result.message || 'Upload failed', 'error');
+                    }
+                } catch (err) {
+                    showStatus('Server error occurred', 'error');
+                } finally {
+                    uploadBtn.disabled = false;
+                    uploadBtn.textContent = 'Upload Background';
+                }
+            });
+
+            function showStatus(msg, type) {
+                statusMsg.innerHTML = msg;
+                statusMsg.className = `status-msg status-${type}`;
+                setTimeout(() => { if (statusMsg.className.includes(type)) statusMsg.className = 'status-msg'; }, 8000);
+            }
+        }
+    </script>
+</body>
+
+</html>
