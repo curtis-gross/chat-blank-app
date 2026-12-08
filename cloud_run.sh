@@ -12,7 +12,8 @@ gcloud run deploy $SERVICE_NAME \
   --source . \
   --platform managed \
   --region $REGION \
-  --allow-unauthenticated \
+  --no-invoker-iam-check \
+  --ingress=all \
   --port 80
 
 echo "Deployment complete."
